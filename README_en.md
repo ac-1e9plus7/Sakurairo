@@ -2,7 +2,7 @@
 
 [![image](https://s.nmxc.ltd/sakurairo_vision/@3.0/readme/banner-en-jp.webp)](https://github.com/mirai-mamori/Sakurairo)
 
-<h1 align="left">Theme Sakurairo </h1>
+<h1 align="left">Theme Sakurairo Patched</h1>
 
 > A WordPress theme that is built with AI-assisted reading features, colorful, user-friendly, well-rounded, and rich in functionalities. 
 
@@ -18,7 +18,7 @@
 
 - Blogs based on iro：https://docs.fuukei.org/demo/
 
-- Use the [Seamless Update Plugin](https://github.com/mirai-mamori/wp-seamless-update/releases/latest) to get the latest updates as soon as possible.
+- To coexist with the upstream theme, install this build in a separate `sakurairo-patched` directory. Theme options continue to use the shared `iro_options` data.
 
 - Communication channels：[QQ Group:784229925](https://jq.qq.com/?_wv=1027&k=U5UJjRik)  ＆  [Telegram Group:fksakurairo](https://t.me/fksakurairo)
 
@@ -54,8 +54,6 @@ Please fill in with the issue template. Thanks for your cooperation.
 ### Dependencies:
 
 - The theme uses Codestar [Codestar Framework](https://github.com/Codestar/codestar-framework) as settings framework. 
-
-- The theme uses YahnisElsts [Plugin Update Checker](https://github.com/YahnisElsts/plugin-update-checker) to provide updates.
 
 - The theme uses Themeum [Kirki](https://github.com/themeum/kirki) to provide visual editor related functions.
 

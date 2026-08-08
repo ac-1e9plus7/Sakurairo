@@ -13,7 +13,6 @@ include_once('inc/classes/IpLocation.php');
 define('IRO_VERSION', wp_get_theme()->get('Version'));
 define('BUILD_VERSION', '3');
 define('INT_VERSION', '20.0.11');
-define('SSU_URL', 'https://api.fuukei.org/update/ssu.json');
 
 function check_php_version($preset_version)
 {
@@ -70,29 +69,47 @@ if (iro_opt('php_notice_filter') != 'inner') {
     }
 }
 
-//Update-Checker
-
-require 'update-checker/update-checker.php';
-use YahnisElsts\PluginUpdateChecker\v5\PucFactory;
-
-function UpdateCheck($url, $flag = 'Sakurairo')
+/**
+ * Keep this patched build out of every theme update response.
+ *
+ * The Update URI header prevents WordPress.org updates on WordPress 6.1+.
+ * These filters also cover WordPress 6.0 and discard any stale response that
+ * may have been cached by the upstream theme's former update checker.
+ */
+function iro_disable_theme_updates($transient)
 {
-    return PucFactory::buildUpdateChecker(
-        $url,
-        __FILE__,
-        $flag
-    );
+    if (!is_object($transient)) {
+        return $transient;
+    }
+
+    $theme_slug = get_template();
+    if (isset($transient->response[$theme_slug])) {
+        unset($transient->response[$theme_slug]);
+    }
+    if (isset($transient->no_update[$theme_slug])) {
+        unset($transient->no_update[$theme_slug]);
+    }
+
+    return $transient;
 }
-switch (iro_opt('iro_update_source')) {
-    case 'github':
-        $iroThemeUpdateChecker = UpdateCheck('https://github.com/mirai-mamori/Sakurairo', 'Sakurairo');
-        break;
-    case 'upyun':
-        $iroThemeUpdateChecker = UpdateCheck('https://api.fuukei.org/update/jsdelivr.json');
-        break;
-    case 'official_building':
-        $iroThemeUpdateChecker = UpdateCheck('https://api.fuukei.org/update/' . iro_opt('iro_update_channel') . '/check.json');
+add_filter('pre_set_site_transient_update_themes', 'iro_disable_theme_updates');
+add_filter('site_transient_update_themes', 'iro_disable_theme_updates');
+
+function iro_disable_automatic_theme_updates($update, $item)
+{
+    $item_slug = is_object($item) && isset($item->theme) ? $item->theme : '';
+    return $item_slug === get_template() ? false : $update;
 }
+add_filter('auto_update_theme', 'iro_disable_automatic_theme_updates', 10, 2);
+
+function iro_clear_legacy_update_schedule()
+{
+    $legacy_hook = 'puc_cron_check_updates_theme-Sakurairo';
+    if (wp_next_scheduled($legacy_hook)) {
+        wp_clear_scheduled_hook($legacy_hook);
+    }
+}
+add_action('init', 'iro_clear_legacy_update_schedule');
 
 add_action('init', 'set_user_locale');
 function set_user_locale() {
@@ -1964,7 +1981,7 @@ function theme_admin_notice_callback()
     }
 
     // 显示通知
-    $theme_name = 'Sakurairo';
+    $theme_name = wp_get_theme()->get('Name');
     switch (get_user_locale()) {
         case 'zh_CN':
             $thankyou = '感谢你使用 ' . $theme_name . ' 主题！这里有一些需要你的许可的东西(*/ω＼*)';
@@ -2059,155 +2076,6 @@ function theme_admin_notice_callback()
 }
 add_action('admin_notices', 'theme_admin_notice_callback');
 
-/**
- * 检查父主题文件夹名称是否正确
- * 如果名称不正确，尝试重命名或显示管理员警告信息
- */
-
-function theme_folder_check_on_admin_init() {
-    // 获取当前父主题文件夹名称及路径
-    $current_theme_path = get_template_directory();
-    $theme_folder_name = basename($current_theme_path);
-    $correct_theme_folder = 'Sakurairo';
-    $user_locale = get_user_locale();
-
-    // 仅管理员用户处理
-    if (!current_user_can('manage_options')) {
-        return;
-    }
-
-    // 当主题文件夹名称不正确时
-    if ($theme_folder_name !== $correct_theme_folder) {
-        $correct_theme_path = trailingslashit(dirname($current_theme_path)) . $correct_theme_folder;
-
-        // 如果目标路径已存在
-        if (file_exists($correct_theme_path)) {
-            if (is_writable($correct_theme_path)) {
-                $is_writable = true;
-            } else {
-                $is_writable = false;
-            }
-            add_action('admin_notices', function () use ($theme_folder_name, $correct_theme_folder, $user_locale,$is_writable) {
-                switch ( $user_locale ) {
-                    case 'zh_CN':
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>警告：</strong> 当前父主题文件夹名称为 <code><?php echo esc_html( $theme_folder_name ); ?></code>，但目标名称 <code><?php echo esc_html( $correct_theme_folder ); ?></code> 已存在。请手动检查主题文件夹。</p>
-                            <?php if ($is_writable) { ?> <br><a href="/wp-admin/admin.php?iro_act=del_exist_theme" class="page-title-action">点击此处立即删除重名主题</a> <?php } ?>
-                        </div>
-                        <?php
-                        break;
-                    case 'zh_TW':
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>警告：</strong> 目前父主題資料夾名稱為 <code><?php echo esc_html( $theme_folder_name ); ?></code>，但目標名稱 <code><?php echo esc_html( $correct_theme_folder ); ?></code> 已存在。請手動檢查主題資料夾。</p>
-                            <?php if ($is_writable) { ?> <br><a href="/wp-admin/admin.php?iro_act=del_exist_theme" class="page-title-action">點擊此處立即刪除重名的主題</a> <?php } ?>
-                        </div>
-                        <?php
-                        break;
-                    case 'ja':
-                    case 'ja_JP':
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>警告：</strong> 現在の親テーマフォルダ名は <code><?php echo esc_html( $theme_folder_name ); ?></code> ですが、対象の名前 <code><?php echo esc_html( $correct_theme_folder ); ?></code> は既に存在します。テーマフォルダを手動で確認してください。</p>
-                            <?php if ($is_writable) { ?> <br><a href="/wp-admin/admin.php?iro_act=del_exist_theme" class="page-title-action">ここをクリックして、重複するテーマをすぐに削除します</a> <?php } ?>
-                        </div>
-                        <?php
-                        break;
-                    default :
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>Warning:</strong> The current parent theme folder name is <code><?php echo esc_html( $theme_folder_name ); ?></code>, but the target name <code><?php echo esc_html( $correct_theme_folder ); ?></code> already exists. Please manually check the theme folder.</p>
-                            <?php if ($is_writable) { ?> <br><a href="/wp-admin/admin.php?iro_act=del_exist_theme" class="page-title-action">Click here to immediately delete the duplicate theme</a> <?php } ?>
-                        </div>
-                        <?php
-                        break;
-                }
-            });
-            return;
-        }
-
-        // 尝试重命名文件夹
-        if (rename($current_theme_path, $correct_theme_path)) {
-            switch_theme($correct_theme_folder);
-        } else {
-            add_action('admin_notices', function () use ($theme_folder_name, $correct_theme_folder, $user_locale) {
-                switch ( $user_locale ) {
-                    case 'zh_CN':
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>警告：</strong> 当前父主题文件夹名称为 <code><?php echo esc_html( $theme_folder_name ); ?></code>，无法重命名为 <code><?php echo esc_html( $correct_theme_folder ); ?></code>。请检查文件系统权限。</p>
-                        </div>
-                        <?php
-                        break;
-                    case 'zh_TW':
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>警告：</strong> 目前父主題資料夾名稱為 <code><?php echo esc_html( $theme_folder_name ); ?></code>，無法重新命名為 <code><?php echo esc_html( $correct_theme_folder ); ?></code>。請檢查檔案系統權限。</p>
-                        </div>
-                        <?php
-                        break;
-                    case 'ja':
-                    case 'ja_JP':
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>警告：</strong> 現在の親テーマフォルダ名は <code><?php echo esc_html( $theme_folder_name ); ?></code> ですが、<code><?php echo esc_html( $correct_theme_folder ); ?></code> にリネームできませんでした。ファイルシステムの権限を確認してください。</p>
-                        </div>
-                        <?php
-                        break;
-                    default:
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>Warning:</strong> The current parent theme folder name is <code><?php echo esc_html( $theme_folder_name ); ?></code>, and it cannot be renamed to <code><?php echo esc_html( $correct_theme_folder ); ?></code>. Please check the file system permissions.</p>
-                        </div>
-                        <?php
-                        break;
-                }
-            });
-        }
-    } 
-    // 当主题文件夹名称正确时，检查目录权限
-    else {
-        if (!is_writable($current_theme_path)) {
-            add_action('admin_notices', function () use ($current_theme_path, $user_locale) {
-                switch ($user_locale) {
-                    case 'zh_CN':
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>警告：</strong> 当前主题目录 <code><?php echo esc_html($current_theme_path); ?></code> 不可写。请检查文件系统权限。</p>
-                        </div>
-                        <?php
-                        break;
-                    case 'zh_TW':
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>警告：</strong> 目前主題目錄 <code><?php echo esc_html($current_theme_path); ?></code> 不可寫。請檢查檔案系統權限。</p>
-                        </div>
-                        <?php
-                        break;
-                    case 'ja':
-                    case 'ja_JP':
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>警告：</strong> 現在のテーマディレクトリ <code><?php echo esc_html($current_theme_path); ?></code> は書き込み不可です。ファイルシステムの権限を確認してください。</p>
-                        </div>
-                        <?php
-                        break;
-                    default:
-                        ?>
-                        <div class="notice notice-error is-dismissible">
-                            <p><strong>Warning:</strong> The current theme directory <code><?php echo esc_html($current_theme_path); ?></code> is not writable. Please check the file system permissions.</p>
-                        </div>
-                        <?php
-                        break;
-                }
-            });
-        }
-    }
-}
-
-// 在后台初始化时执行检查
-add_action('admin_init', 'theme_folder_check_on_admin_init');
 
 // AJAX 处理函数 - 更新主题选项
 add_action('wp_ajax_update_theme_option', 'update_theme_option');
@@ -4681,20 +4549,6 @@ function iro_action_operator()
             echo $gallery->webp();
             echo 'Done!';
             break;
-        case 'del_exist_theme':
-            $current_theme_folder = basename(get_template_directory());
-            if ($current_theme_folder != 'Sakurairo') {
-                if (!function_exists('WP_Filesystem')) {
-                    require_once ABSPATH . 'wp-admin/includes/file.php';
-                }
-                WP_Filesystem();
-                global $wp_filesystem;
-                $wp_filesystem->delete(get_theme_root() . '/Sakurairo', true);
-                wp_safe_redirect(admin_url(), 302); //重载theme_folder_check_on_admin_init流程
-            } else {
-                wp_safe_redirect(admin_url(), 302);
-                return;
-            }
     }
 }
 iro_action_operator();

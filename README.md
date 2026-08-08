@@ -2,7 +2,7 @@
 
 [![image](https://s.nmxc.ltd/sakurairo_vision/@3.0/readme/banner-cn.webp)](https://github.com/mirai-mamori/Sakurairo)
 
-<h1 align="left">Theme Sakurairo </h1>
+<h1 align="left">Theme Sakurairo Patched</h1>
 
 > 一款具有 AI 辅助阅读功能的 WordPress 主题，多彩、友好、功能全面、体验完善。
 
@@ -18,7 +18,7 @@
 
 - 你可以前往 [Github Release](https://github.com/mirai-mamori/Sakurairo/releases/latest) 或 [Gitee 镜像](https://gitee.com/mirai-mamori/Sakurairo) 下载
 
-- 使用 [无缝更新插件](https://github.com/mirai-mamori/wp-seamless-update/releases/latest) 第一时间获取最新更新
+- 为与原版共存，请将本版本安装到独立的 `sakurairo-patched` 目录；主题选项继续使用共享的 `iro_options` 数据
 
 - 使用本主题的博客：https://docs.fuukei.org/demo/
 
@@ -60,8 +60,6 @@
 ### 依赖相关：
 
 - 本主题使用 Codestar [Codestar Framework](https://github.com/Codestar/codestar-framework) 作为设置框架
-
-- 本主题使用 YahnisElsts [Plugin Update Checker](https://github.com/YahnisElsts/plugin-update-checker) 以提供主题更新功能
 
 - 本主题使用 Themeum [Kirki](https://github.com/themeum/kirki) 以提供可视化编辑器相关功能
 

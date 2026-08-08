@@ -2,7 +2,7 @@
 
 [![image](https://s.nmxc.ltd/sakurairo_vision/@3.0/readme/banner-en-jp.webp)](https://github.com/mirai-mamori/Sakurairo)
 
-<h1 align="left">Theme Sakurairo </h1>
+<h1 align="left">Theme Sakurairo Patched</h1>
 
 > AIが読み上げをアシストするWordPressテーマ。カラフルで親しみやすく、機能が充実しています。
 
@@ -18,7 +18,7 @@
 
 - 本テーマを利用しているサイト：https://docs.fuukei.org/demo/
 
-- [シームレスアップデートプラグイン](https://github.com/mirai-mamori/wp-seamless-update/releases/latest) を利用して、最新の更新をいち早く入手できます
+- オリジナル版と共存させるには、このビルドを独立した `sakurairo-patched` ディレクトリにインストールしてください。テーマ設定は共有の `iro_options` データを引き続き使用します
 
 - 公式通信情報：[QQグループ:784229925](https://jq.qq.com/?_wv=1027&k=U5UJjRik)  ＆  [Telegramグループ:fksakurairo](https://t.me/fksakurairo)
 
@@ -53,8 +53,6 @@
 ### 依存関係：
 
 - 本テーマでは、Codestarさんの[Codestar Framework](https://github.com/Codestar/codestar-framework) を設定用フレームワークとして使用しています。
-
-- 本テーマでは、YahnisElstsさんの[Plugin Update Checker](https://github.com/YahnisElsts/plugin-update-checker) を使って、テーマのアップデートを提供しています。
 
 - 本テーマでは、Themeumさんの[Kirki](https://github.com/themeum/kirki) を使って、ビジュアルエディタ関連の機能を提供しています。
 

@@ -182,6 +182,28 @@ $prefix = 'iro_options';
   }
   add_filter( 'pre_update_option_iro_options', 'iro_sanitize_sensitive_options_update', 10, 2 );
 
+  if ( ! function_exists( 'iro_preserve_upstream_update_options' ) ) {
+    function iro_preserve_upstream_update_options( $new_options ) {
+      if ( ! is_array( $new_options ) ) {
+        return $new_options;
+      }
+
+      $stored_options = get_option( 'iro_options', array() );
+      if ( ! is_array( $stored_options ) ) {
+        return $new_options;
+      }
+
+      foreach ( array( 'iro_update_source', 'channel_validate_value', 'iro_update_channel' ) as $option_key ) {
+        if ( array_key_exists( $option_key, $stored_options ) ) {
+          $new_options[$option_key] = $stored_options[$option_key];
+        }
+      }
+
+      return $new_options;
+    }
+  }
+  add_filter( 'csf_iro_options_save', 'iro_preserve_upstream_update_options' );
+
   Sakurairo_CSF::createOptions( $prefix, array(
     'menu_title' => __('iro-Options','sakurairo_csf'),
     'menu_slug'  => 'iro_options',
@@ -4191,55 +4213,6 @@ $prefix = 'iro_options';
       ),
 
       array(
-        'type'    => 'subheading',
-        'content' => __('Update Related','sakurairo_csf'),
-      ),
-
-      array(
-        'id'          => 'iro_update_source',
-        'type'        => 'image_select',
-        'title' => __('Theme Update Source','sakurairo_csf'),
-        'options'     => array(
-          'github'  => $vision_resource_basepath . 'options/update_source_github.webp',
-          'upyun'  => $vision_resource_basepath . 'options/update_source_wafpro.webp',
-          'official_building'  => $vision_resource_basepath . 'options/update_source_iro.webp',
-        ),
-        'desc' => __('If you are using a server set up in mainland China, please use the Upyun source or the official theme source as your theme update source','sakurairo_csf'),
-        'default'     => 'github'
-      ),
-
-      array(
-        'id' => 'channel_validate_value',
-        'type' => 'text',
-        'title' => __('Theme Update Test Channel Disclaimer','sakurairo_csf'),
-        'dependency' => array(
-          array( 'core_library_basepath', '==', 'true', '', 'true' ),
-          array( 'shared_library_basepath', '==', 'true' ),
-          array( 'iro_update_source', '==', 'official_building' ),
-        ),
-        'desc' => __('Please copy the text in quotes after <strong>ensure that you have carefully understood the risks associated with participating in the test and are willing to assume all consequences at your own risk</strong> (including but not limited to possible data loss) into the options text box <strong> "I agree and am willing to bear all unexpected consequences"</strong>','sakurairo_csf'),
-      ),
-
-      array(
-        'id' => 'iro_update_channel',
-        'type' => 'radio',
-        'title' => __('Theme Update Channel','sakurairo_csf'),
-        'dependency' => array(
-          array( 'channel_validate_value', '==', 'I agree and am willing to bear all unexpected consequences' ),
-          array( 'core_library_basepath', '==', 'true', '', 'true' ),
-          array( 'shared_library_basepath', '==', 'true' ),
-          array( 'iro_update_source', '==', 'official_building' ),
-        ),
-        'desc' => __('You can toggle the update channel here to participate in the testing of the new version','sakurairo_csf'),
-        'options' => array(
-          'stable' => __('Stable Channel','sakurairo_csf'),
-          'beta' => __('Beta Channel','sakurairo_csf'),
-          'preview' => __('Preview Channel','sakurairo_csf'),
-        ),
-        'default' => 'stable'
-      ),
-
-      array(
         'type' => 'subheading',
         'content' => __('Resource Control','sakurairo_csf'),
       ),
@@ -4337,13 +4310,7 @@ $prefix = 'iro_options';
       array(
         'type'    => 'content',
         'content' => __('<p>Options Framework Relies on the Codestar Open Source <a href="https://github.com/Codestar/codestar-framework">Codestar Framework</a> Project</p>
-        <p>Update Function Relies on YahnisElsts Open Source <a href="https://github.com/YahnisElsts/plugin-update-checker">Plugin Update Checker</a> Project</p>
         <p>Visual Editor Related Functions Relies on Themeum Open Source <a href="https://github.com/themeum/kirki">Kirki</a> Project</p>','sakurairo_csf'),
-      ),
-
-      array(
-        'type'    => 'content',
-        'content' => __('<img src="https://img.shields.io/github/v/release/mirai-mamori/Sakurairo.svg?style=flat-square"  alt="Theme latest version" style="border-radius: 3px;" />  <img src="https://img.shields.io/github/release-date/mirai-mamori/Sakurairo?style=flat-square"  alt="Theme latest version release date" style="border-radius: 3px;" />  <img src="https://data.jsdelivr.com/v1/package/gh/mirai-mamori/Sakurairo/badge"  alt="Theme CDN resource access" style="border-radius: 3px;" />','sakurairo_csf'),
       ),
 
     )
