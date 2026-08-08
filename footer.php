@@ -24,7 +24,7 @@ $reception_background = iro_opt('reception_background');
             <p id="footer_yiyan" class="hitokoto"></p>
           <?php endif; ?>
           <?php if (!empty(iro_opt('footer_info', ''))): ?>
-            <p class="footer_info"><?php echo iro_opt('footer_info', ''); ?></p>
+            <p class="footer_info"><?php echo wp_kses_post(iro_opt('footer_info', '')); ?></p>
           <?php endif; ?>
             <?php if (iro_opt('footer_load_occupancy', 'true')): ?>
               <p class="site-stats">
@@ -153,7 +153,11 @@ $reception_background = iro_opt('reception_background');
   </div>
 <?php endif; ?>
 
-<?php echo iro_opt('footer_addition', ''); ?>
+<?php
+// Intentionally unescaped: this is an administrator custom-code feature.
+// The option is writable as raw HTML only by users with unfiltered_html.
+echo iro_opt('footer_addition', '');
+?>
 </body>
 <?php if (iro_opt("reception_background_blur",false)): // 使用独立遮罩，防止大面积子元素fixed等定位方式失效?>
   <div class="background_blur current_blur"></div>
@@ -209,6 +213,23 @@ $reception_background = iro_opt('reception_background');
     }
   </style>
   <div id="particles-js"></div>
-  <script type="application/json" id="particles-js-cfg"><?php echo iro_opt('particles_json', ''); ?></script>
+  <?php
+  $particles_config = json_decode((string) iro_opt('particles_json', ''));
+  if (
+    JSON_ERROR_NONE !== json_last_error()
+    || (!is_object($particles_config) && !is_array($particles_config))
+  ) {
+    $particles_config = new stdClass();
+  }
+
+  $particles_config_json = wp_json_encode(
+    $particles_config,
+    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+  );
+  if (false === $particles_config_json) {
+    $particles_config_json = '{}';
+  }
+  ?>
+  <script type="application/json" id="particles-js-cfg"><?php echo $particles_config_json; ?></script>
   <?php endif; ?>
 </html>

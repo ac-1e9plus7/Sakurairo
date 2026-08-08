@@ -15,7 +15,7 @@
 	<header class="entry-header">
 		<?php 
 		$title_style = get_post_meta(get_the_ID(), 'title_style', true);
-		echo '<h1 class="entry-title" style="' . esc_attr($title_style) . '">' . esc_html(get_the_title()) . '</h1>'; 
+		echo '<h1 class="entry-title" style="' . esc_attr(safecss_filter_attr($title_style)) . '">' . esc_html(get_the_title()) . '</h1>';
 		?>
 	</header><!-- .entry-header -->
 	<?php } ?>

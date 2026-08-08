@@ -171,7 +171,7 @@ if (!function_exists('get_post_cover_html')) {
                     <?php render_article_meta() ?>
                 </div>
                 <?php $title_style = get_post_meta(get_the_ID(), 'title_style', true); ?>
-                <div class="post-title" style="<?php echo esc_attr($title_style); ?>">
+                <div class="post-title" style="<?php echo esc_attr(safecss_filter_attr($title_style)); ?>">
                     <a href="<?php the_permalink(); ?>">
                         <h3><?php the_title(); ?></h3>
                     </a>

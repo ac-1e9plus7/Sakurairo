@@ -381,22 +381,32 @@ function save_emotion_meta_box($post_id) {
 }
 add_action('save_post', 'save_emotion_meta_box');
 
+function sakurairo_sanitize_title_style_meta($value) {
+    return is_string($value) ? safecss_filter_attr($value) : '';
+}
+
+function sakurairo_sanitize_license_meta($value) {
+    return is_string($value) ? sanitize_text_field($value) : '';
+}
+
+function sakurairo_auth_edit_post_meta($allowed, $meta_key, $post_id) {
+    return current_user_can('edit_post', absint($post_id));
+}
+
 function register_custom_meta_boxes() {
     register_meta('post', 'title_style', array(
         'show_in_rest' => true,
         'single' => true,
         'type' => 'string',
-        'auth_callback' => function() {
-            return current_user_can('edit_posts');
-        }
+        'sanitize_callback' => 'sakurairo_sanitize_title_style_meta',
+        'auth_callback' => 'sakurairo_auth_edit_post_meta',
     ));
     register_meta('post', 'license', array(
         'show_in_rest' => true,
         'single' => true,
         'type' => 'string',
-        'auth_callback' => function() {
-            return current_user_can('edit_posts');
-        }
+        'sanitize_callback' => 'sakurairo_sanitize_license_meta',
+        'auth_callback' => 'sakurairo_auth_edit_post_meta',
     ));
 }
 add_action('init', 'register_custom_meta_boxes');
@@ -427,7 +437,10 @@ function render_custom_meta_box($post) {
 }
 
 function save_custom_meta_box($post_id) {
-    if (!isset($_POST['custom_meta_box_nonce_field']) || !wp_verify_nonce($_POST['custom_meta_box_nonce_field'], 'custom_meta_box_nonce')) {
+    $meta_box_nonce = isset($_POST['custom_meta_box_nonce_field']) && is_string($_POST['custom_meta_box_nonce_field'])
+        ? sanitize_text_field(wp_unslash($_POST['custom_meta_box_nonce_field']))
+        : '';
+    if (!$meta_box_nonce || !wp_verify_nonce($meta_box_nonce, 'custom_meta_box_nonce')) {
         return;
     }
     if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
@@ -436,11 +449,19 @@ function save_custom_meta_box($post_id) {
     if (!current_user_can('edit_post', $post_id)) {
         return;
     }
-    if (isset($_POST['title_style'])) {
-        update_post_meta($post_id, 'title_style', sanitize_text_field($_POST['title_style']));
+    if (isset($_POST['title_style']) && is_string($_POST['title_style'])) {
+        update_post_meta(
+            $post_id,
+            'title_style',
+            sakurairo_sanitize_title_style_meta(wp_unslash($_POST['title_style']))
+        );
     }
-    if (isset($_POST['license'])) {
-        update_post_meta($post_id, 'license', sanitize_text_field($_POST['license']));
+    if (isset($_POST['license']) && is_string($_POST['license'])) {
+        update_post_meta(
+            $post_id,
+            'license',
+            sakurairo_sanitize_license_meta(wp_unslash($_POST['license']))
+        );
     }
 }
 add_action('save_post', 'save_custom_meta_box');
@@ -554,6 +575,79 @@ function sakura_scripts()
         if (!is_home()) {
             //非主页的资源
             wp_enqueue_script('app-page', $core_lib_basepath . '/js/page.js', array('app', 'polyfills'), IRO_VERSION, true);
+            if (current_user_can('moderate_comments')) {
+                $private_comment_config = wp_json_encode(
+                    array(
+                        'ajaxUrl'        => admin_url('admin-ajax.php'),
+                        'confirmMessage' => __('Are you sure you want set it private?', 'sakurairo'),
+                        'alreadyPrivate' => __('You had set private comment before', 'sakurairo'),
+                        'privateLabel'   => __('Yes', 'sakurairo'),
+                        'requestFailed'  => __('Request failed. Please refresh the page and try again.', 'sakurairo'),
+                    ),
+                    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                );
+                $private_comment_script = <<<JS
+(function (config) {
+    if (window.sakurairoPrivateCommentHandlerBound) {
+        return;
+    }
+    window.sakurairoPrivateCommentHandlerBound = true;
+
+    document.addEventListener('click', function (event) {
+        var target = event.target.closest
+            ? event.target.closest('.commentinfo .commeta > .right > .info > .siren-private-action')
+            : null;
+        if (!target || !target.closest('.comments-main')) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (target.classList.contains('private_now')) {
+            window.alert(config.alreadyPrivate);
+            return;
+        }
+        if (!window.confirm(config.confirmMessage)) {
+            return;
+        }
+
+        target.classList.add('private_now');
+        var data = new FormData();
+        data.append('action', 'siren_private');
+        data.append('_ajax_nonce', target.getAttribute('data-noncep'));
+        data.append('p_id', target.getAttribute('data-idp'));
+        data.append('p_action', target.getAttribute('data-actionp'));
+
+        fetch(config.ajaxUrl, {
+            method: 'POST',
+            body: data,
+            credentials: 'same-origin'
+        }).then(function (response) {
+            if (!response.ok) {
+                throw new Error('HTTP ' + response.status);
+            }
+            return response.json();
+        }).then(function (response) {
+            if (!response.success) {
+                throw new Error('Invalid response');
+            }
+            var status = target.querySelector('.has_set_private');
+            if (status) {
+                status.textContent = config.privateLabel + ' ';
+                var icon = document.createElement('i');
+                icon.className = 'fa-solid fa-lock';
+                status.appendChild(icon);
+            }
+        }).catch(function () {
+            target.classList.remove('private_now');
+            window.alert(config.requestFailed);
+        });
+    }, true);
+})($private_comment_config);
+JS;
+                wp_add_inline_script('app-page', $private_comment_script, 'after');
+            }
         }
     }
     wp_enqueue_script('polyfills', $core_lib_basepath . '/js/polyfill.js', array(), IRO_VERSION, true);
@@ -721,11 +815,13 @@ if (!function_exists('akina_comment_format')) {
                                                 ?></time><?= siren_get_useragent($comment->comment_agent); ?><?php echo mobile_get_useragent_icon($comment->comment_agent); ?>&nbsp;<?php if (iro_opt('comment_location')) {
                                                         _e('Location', 'sakurairo'); /*来自*/?>: <?php echo \Sakura\API\IpLocationParse::getIpLocationByCommentId($comment->comment_ID);
                                                     } ?>
-                                    <?php if (current_user_can('manage_options') and (wp_is_mobile() == false)) {
+                                    <?php if (current_user_can('moderate_comments') && !wp_is_mobile()) {
                                         $comment_ID = $comment->comment_ID;
                                         $i_private = get_comment_meta($comment_ID, '_private', true);
                                         $flag = null;
-                                        $flag .= ' <i class="fa-regular fa-snowflake"></i> <a href="javascript:;" data-actionp="set_private" data-idp="' . get_comment_id() . '" id="sp" class="sm">' . __("Private", "sakurairo") . ': <span class="has_set_private">';
+                                        $private_class = empty($i_private) ? '' : ' private_now';
+                                        $private_nonce = wp_create_nonce('sakurairo_set_comment_private_' . $comment_ID);
+                                        $flag .= ' <i class="fa-regular fa-snowflake"></i> <a href="#" data-actionp="set_private" data-idp="' . esc_attr($comment_ID) . '" data-noncep="' . esc_attr($private_nonce) . '" class="siren-private-action' . $private_class . '">' . __("Private", "sakurairo") . ': <span class="has_set_private">';
                                         if (!empty($i_private)) {
                                             $flag .= __("Yes", "sakurairo") . ' <i class="fa-solid fa-lock"></i>';
                                         } else {
@@ -1706,18 +1802,30 @@ function check_title_tags($content)
 }
 
 /*私密评论*/
-add_action('wp_ajax_nopriv_siren_private', 'siren_private');
 add_action('wp_ajax_siren_private', 'siren_private');
 function siren_private()
 {
-    $comment_id = $_POST["p_id"];
-    $action = $_POST["p_action"];
-    if ($action == 'set_private') {
-        update_comment_meta($comment_id, '_private', 'true');
-        $i_private = get_comment_meta($comment_id, '_private', true);
-        echo empty($i_private) ? '是' : '否';
+    if (!isset($_SERVER['REQUEST_METHOD']) || 'POST' !== strtoupper($_SERVER['REQUEST_METHOD'])) {
+        wp_send_json_error(null, 405);
     }
-    die;
+    if (!current_user_can('moderate_comments')) {
+        wp_send_json_error(null, 403);
+    }
+
+    $comment_id = isset($_POST['p_id']) ? absint(wp_unslash($_POST['p_id'])) : 0;
+    $action = isset($_POST['p_action']) ? sanitize_key(wp_unslash($_POST['p_action'])) : '';
+    $nonce = isset($_POST['_ajax_nonce']) && is_string($_POST['_ajax_nonce'])
+        ? sanitize_text_field(wp_unslash($_POST['_ajax_nonce']))
+        : '';
+    if (!$comment_id || $action !== 'set_private' || !get_comment($comment_id)) {
+        wp_send_json_error(null, 400);
+    }
+    if (!$nonce || !wp_verify_nonce($nonce, 'sakurairo_set_comment_private_' . $comment_id)) {
+        wp_send_json_error(null, 403);
+    }
+
+    update_comment_meta($comment_id, '_private', 'true');
+    wp_send_json_success();
 }
 
 require_once __DIR__ . '/inc/word-stat.php';
@@ -1883,48 +1991,69 @@ function theme_admin_notice_callback()
             $allow_send = 'Allow sending your theme version for statistical purposes';
             break;
     }
+    $admin_notice_config = wp_json_encode(
+        array(
+            'ajaxUrl'           => admin_url('admin-ajax.php'),
+            'optionNonce'       => wp_create_nonce('iro_theme_option_nonce'),
+            'noticeNonce'       => wp_create_nonce('iro_admin_notice_nonce'),
+            'requestFailedText' => __('Request failed. Please refresh the page and try again.', 'sakurairo'),
+        ),
+        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+    );
     ?>
                                 <div class="notice notice-success" id="send-ver-tip">
-                                    <p><?php echo $thankyou; ?></p>
-                                    <button class="button" onclick="dismiss_notice()"><?php echo $dislike; ?></button>
-                                    <button class="button" onclick="update_option()"><?php echo $allow_send; ?></button>
+                                    <p><?php echo esc_html($thankyou); ?></p>
+                                    <button class="button" id="send-ver-dismiss" type="button"><?php echo esc_html($dislike); ?></button>
+                                    <button class="button" id="send-ver-allow" type="button"><?php echo esc_html($allow_send); ?></button>
                                 </div>
                                 <script>
-                                    function dismiss_notice() {
-                                        // 隐藏通知
-                                        document.getElementById( "send-ver-tip" ).style.display = "none";
-                                        // 写入 1 到 meta
-                                        var data = new FormData();
-                                        data.append( 'action', 'update_theme_admin_notice_meta' );
-                                        data.append( 'user_id', '<?php echo get_current_user_id(); ?>' );
-                                        data.append( 'meta_key', 'theme_admin_notice' );
-                                        data.append( 'meta_value', '1' );
-                                        fetch( '<?php echo admin_url('admin-ajax.php'); ?>', {
-                                            method: 'POST',
-                                            body: data
-                                        } );
-                                    }
+                                    (function (config) {
+                                        var notice = document.getElementById('send-ver-tip');
+                                        var dismissButton = document.getElementById('send-ver-dismiss');
+                                        var allowButton = document.getElementById('send-ver-allow');
 
-                                    function update_option() {
-                                        // 隐藏通知
-                                        document.getElementById( "send-ver-tip" ).style.display = "none";
-                                        // 发送 AJAX 请求
-                                        var xhr = new XMLHttpRequest();
-                                        xhr.open( "POST", "<?php echo admin_url('admin-ajax.php'); ?>", true );
-                                        xhr.setRequestHeader( "Content-Type", "application/x-www-form-urlencoded" );
-                                        xhr.send( "action=update_theme_option&option=send_theme_version&value=true" );
+                                        function sendRequest(action, nonce) {
+                                            var data = new FormData();
+                                            data.append('action', action);
+                                            data.append('_ajax_nonce', nonce);
 
-                                        // 写入 1 到 meta
-                                        var data = new FormData();
-                                        data.append( 'action', 'update_theme_admin_notice_meta' );
-                                        data.append( 'user_id', '<?php echo get_current_user_id(); ?>' );
-                                        data.append( 'meta_key', 'theme_admin_notice' );
-                                        data.append( 'meta_value', '1' );
-                                        fetch( '<?php echo admin_url('admin-ajax.php'); ?>', {
-                                            method: 'POST',
-                                            body: data
-                                        } );
-                                    }
+                                            return fetch(config.ajaxUrl, {
+                                                method: 'POST',
+                                                body: data,
+                                                credentials: 'same-origin'
+                                            }).then(function (response) {
+                                                if (!response.ok) {
+                                                    throw new Error('HTTP ' + response.status);
+                                                }
+                                                return response.json();
+                                            }).then(function (response) {
+                                                if (!response.success) {
+                                                    throw new Error('Invalid response');
+                                                }
+                                            });
+                                        }
+
+                                        function handleFailure(error) {
+                                            notice.style.display = '';
+                                            window.alert(config.requestFailedText);
+                                            if (window.console) {
+                                                console.error(error);
+                                            }
+                                        }
+
+                                        dismissButton.addEventListener('click', function () {
+                                            notice.style.display = 'none';
+                                            sendRequest('update_theme_admin_notice_meta', config.noticeNonce).catch(handleFailure);
+                                        });
+
+                                        allowButton.addEventListener('click', function () {
+                                            notice.style.display = 'none';
+                                            Promise.all([
+                                                sendRequest('update_theme_option', config.optionNonce),
+                                                sendRequest('update_theme_admin_notice_meta', config.noticeNonce)
+                                            ]).catch(handleFailure);
+                                        });
+                                    })(<?php echo $admin_notice_config; ?>);
                                 </script>
                                 <?php
 }
@@ -2084,29 +2213,36 @@ add_action('admin_init', 'theme_folder_check_on_admin_init');
 add_action('wp_ajax_update_theme_option', 'update_theme_option');
 function update_theme_option()
 {
-    if (!isset($_POST['option']) || !isset($_POST['value'])) {
-        wp_die('Missing required parameters');
+    if (!isset($_SERVER['REQUEST_METHOD']) || 'POST' !== strtoupper($_SERVER['REQUEST_METHOD'])) {
+        wp_send_json_error(null, 405);
+    }
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error(null, 403);
+    }
+    if (!check_ajax_referer('iro_theme_option_nonce', '_ajax_nonce', false)) {
+        wp_send_json_error(null, 403);
     }
 
-    $option = $_POST['option'];
-    $value = sanitize_text_field($_POST['value']);
-    iro_opt_update($option, $value);
-    wp_die();
+    iro_opt_update('send_theme_version', true);
+    wp_send_json_success();
 }
 
 // AJAX 处理函数 - 写入 theme_admin_notice 元值
 add_action('wp_ajax_update_theme_admin_notice_meta', 'update_theme_admin_notice_meta');
 function update_theme_admin_notice_meta()
 {
-    if (!isset($_POST['user_id']) || !isset($_POST['meta_key']) || !isset($_POST['meta_value'])) {
-        wp_die('Missing required parameters');
+    if (!isset($_SERVER['REQUEST_METHOD']) || 'POST' !== strtoupper($_SERVER['REQUEST_METHOD'])) {
+        wp_send_json_error(null, 405);
+    }
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error(null, 403);
+    }
+    if (!check_ajax_referer('iro_admin_notice_nonce', '_ajax_nonce', false)) {
+        wp_send_json_error(null, 403);
     }
 
-    $user_id = $_POST['user_id'];
-    $meta_key = $_POST['meta_key'];
-    $meta_value = sanitize_text_field($_POST['meta_value']);
-    update_user_meta($user_id, $meta_key, $meta_value);
-    wp_die();
+    update_user_meta(get_current_user_id(), 'theme_admin_notice', '1');
+    wp_send_json_success();
 }
 
 // 主动resize触发wp_scripts后台排版修正，防止左侧导航栏飞出
@@ -2389,8 +2525,16 @@ add_filter('the_content', 'html_tag_parser'); //替换文章关键词
 add_action('wp_insert_comment', 'sql_insert_qq_field', 10, 2);
 function sql_insert_qq_field($comment_ID, $commmentdata)
 {
-    $qq = isset($_POST['new_field_qq']) ? $_POST['new_field_qq'] : false;
-    update_comment_meta($comment_ID, 'new_field_qq', $qq); // new_field_qq 是表单name值，也是存储在数据库里的字段名字
+    if (!isset($_POST['new_field_qq']) || !is_string($_POST['new_field_qq'])) {
+        return;
+    }
+
+    $qq = sanitize_text_field(wp_unslash($_POST['new_field_qq']));
+    if (!preg_match('/^[1-9][0-9]{4,9}$/', $qq)) {
+        return;
+    }
+
+    update_comment_meta(absint($comment_ID), 'new_field_qq', $qq); // new_field_qq 是表单name值，也是存储在数据库里的字段名字
 }
 // 后台评论中显示qq字段
 add_filter('manage_edit-comments_columns', 'add_comments_columns');
@@ -2405,7 +2549,7 @@ function output_comments_qq_columns($column_name, $comment_id)
     switch ($column_name) {
         case "new_field_qq":
             // 这是输出值，可以拿来在前端输出，这里已经在钩子manage_comments_custom_column上输出了
-            echo get_comment_meta($comment_id, 'new_field_qq', true);
+            echo esc_html(get_comment_meta($comment_id, 'new_field_qq', true));
             break;
     }
 }
@@ -2419,6 +2563,9 @@ function change_avatar($avatar)
     if ($comment && get_comment_meta($comment->comment_ID, 'new_field_qq', true)) {
         $qq_number = get_comment_meta($comment->comment_ID, 'new_field_qq', true);
         $qq_number = sanitize_text_field($qq_number);
+        if (!preg_match('/^[1-9][0-9]{4,9}$/', $qq_number)) {
+            return $avatar;
+        }
         if (iro_opt('qq_avatar_link') == 'off') {
             return '<img src="https://q2.qlogo.cn/headimg_dl?dst_uin=' . esc_attr($qq_number) . '&spec=100" class="lazyload avatar avatar-24 photo" alt="😀" width="24" height="24" onerror="imgError(this,1)">';
         }
@@ -3208,7 +3355,7 @@ add_filter('file_is_displayable_image', 'mimvp_file_is_displayable_image', 10, 2
 
 //code end
 
-if (!iro_opt('login_language_opt') == '1') {
+if (iro_opt('login_language_opt') != '1') {
     add_filter('login_display_language_dropdown', '__return_false');
 }
 
@@ -3349,7 +3496,7 @@ if (iro_opt('captcha_select') === 'iro_captcha') {
             $img = new Sakura\API\Captcha;
             $check = $img->check_captcha($_POST['yzm'], $_POST['timestamp'], $_POST['id']);
             if ($check['code'] != 5) {
-                return $errors->add('invalid_department ', '<strong>错误</strong>：' . $check['msg']);
+                return $errors->add('invalid_department', '<strong>错误</strong>：' . $check['msg']);
             }
         } else {
             return $errors->add('invalid_department', '<strong>错误</strong>：验证码为空！');
@@ -3363,24 +3510,43 @@ if (iro_opt('captcha_select') === 'iro_captcha') {
     function registration_CAPTCHA_CHECK($errors, $sanitized_user_login, $user_email)
     {
         if (empty($_POST)) {
-            return new WP_Error();
+            return $errors;
         }
-        if (!(isset($_POST['yzm']) && !empty(trim($_POST['yzm'])))) {
-            return new WP_Error('prooffail', '<strong>错误</strong>：验证码为空！');
+
+        $captcha = isset($_POST['yzm']) && is_string($_POST['yzm'])
+            ? sanitize_text_field(wp_unslash($_POST['yzm']))
+            : '';
+        if ($captcha === '') {
+            $errors->add('prooffail', '<strong>错误</strong>：验证码为空！');
+            return $errors;
         }
-        if (!isset($_POST['timestamp']) || !isset($_POST['id']) || !preg_match('/^[\w$.\/]+$/', $_POST['id']) || !ctype_digit($_POST['timestamp'])) {
-            return new WP_Error('prooffail', '<strong>错误</strong>：非法数据');
+
+        $timestamp = isset($_POST['timestamp']) && is_string($_POST['timestamp'])
+            ? wp_unslash($_POST['timestamp'])
+            : '';
+        $captcha_id = isset($_POST['id']) && is_string($_POST['id'])
+            ? sanitize_text_field(wp_unslash($_POST['id']))
+            : '';
+        if (!ctype_digit($timestamp) || preg_match('/^[\w$.\/]+$/', $captcha_id) !== 1) {
+            $errors->add('prooffail', '<strong>错误</strong>：非法数据');
+            return $errors;
         }
+
         include_once('inc/classes/Captcha.php');
         $img = new Sakura\API\Captcha;
-        $check = $img->check_captcha($_POST['yzm'], $_POST['timestamp'], $_POST['id']);
-        if ($check['code'] == 5)
+        $check = $img->check_captcha($captcha, $timestamp, $captcha_id);
+        if (is_array($check) && isset($check['code']) && (int) $check['code'] === 5) {
             return $errors;
+        }
 
-        return new WP_Error('prooffail', '<strong>错误</strong>：' . $check['msg']);
+        $message = is_array($check) && isset($check['msg']) && is_scalar($check['msg'])
+            ? sanitize_text_field((string) $check['msg'])
+            : __('Captcha verification failed.', 'sakurairo');
+        $errors->add('prooffail', '<strong>错误</strong>：' . esc_html($message));
 
+        return $errors;
     }
-    add_filter('registration_errors', 'registration_CAPTCHA_CHECK', 2, 3);
+    add_filter('registration_errors', 'registration_CAPTCHA_CHECK', 10, 3);
 } elseif ((iro_opt('captcha_select') === 'vaptcha') && (!empty(iro_opt("vaptcha_vid")) && !empty(iro_opt("vaptcha_key")))) {
     function vaptchaInit()
     {
@@ -4199,12 +4365,9 @@ add_action('sakurairo_weekly_link_check', 'sakurairo_check_approved_links_status
  * 在主题停用时清除计划任务
  */
 function sakurairo_deactivate_link_check_cron() {
-    $timestamp = wp_next_scheduled('sakurairo_weekly_link_check');
-    if ($timestamp) {
-        wp_unschedule_event($timestamp, 'sakurairo_weekly_link_check');
-    }
+    wp_clear_scheduled_hook('sakurairo_weekly_link_check');
 }
-register_deactivation_hook(__FILE__, 'sakurairo_deactivate_link_check_cron');
+add_action('switch_theme', 'sakurairo_deactivate_link_check_cron');
 
 require_once(get_template_directory() . '/inc/link-status.php'); // 友情链接状态检测
 

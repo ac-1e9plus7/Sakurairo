@@ -89,18 +89,30 @@ header('X-Frame-Options: SAMEORIGIN');
             gtag('config', '<?= esc_attr(iro_opt('google_analytics_id')); ?>');
         </script>
     <?php endif; ?>
-    <?= iro_opt("site_header_insert"); ?>
+    <?php
+    // Intentionally unescaped: this is an administrator custom-code feature.
+    // The option is writable as raw HTML only by users with unfiltered_html.
+    echo iro_opt('site_header_insert', '');
+    ?>
 
     <?php if (iro_opt('poi_pjax')) {
-        $script_leep_loading_list = iro_opt("pjax_keep_loading");
-        if (strlen($script_leep_loading_list) > 0) :
+        $script_keep_loading_list = iro_opt('pjax_keep_loading', '');
+        if (is_string($script_keep_loading_list) && '' !== trim($script_keep_loading_list)) :
     ?>
             <script>
-                const srcs = `<?php echo iro_opt("pjax_keep_loading"); ?>`;
+                const srcs = <?php
+                    $srcs_array = array_values(array_filter(
+                        array_map('trim', preg_split('/[\n,]+/', $script_keep_loading_list)),
+                        function($v) { return $v !== ''; }
+                    ));
+                    $srcs_json = wp_json_encode(
+                        $srcs_array,
+                        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                    );
+                    echo false !== $srcs_json ? $srcs_json : '[]';
+                ?>;
                 document.addEventListener("pjax:complete", () => {
-                    srcs.split(/[\n,]+/).forEach(path => {
-                        path = path.trim();
-                        if (!path) return;
+                    srcs.forEach(path => {
                         if (path.endsWith('.js')) {
                             const script = document.createElement('script');
                             script.src = path;

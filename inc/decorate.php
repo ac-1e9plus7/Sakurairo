@@ -55,9 +55,12 @@ font-family: <?= isset($text_logo['font']) ? $text_logo['font'] : 'Noto Serif SC
 
 <?php } // theme-skin ?>
 <?php // Custom style
-if ( iro_opt('site_custom_style') ) {
-  echo iro_opt('site_custom_style');
-} 
+$site_custom_style = iro_opt('site_custom_style', '');
+if ( $site_custom_style ) {
+  // Match WordPress' no-HTML KSES model for Custom CSS. This both protects
+  // legacy values and prevents a literal </style> from escaping this block.
+  echo wp_kses((string) $site_custom_style, array());
+}
 // Custom style end ?>
 
 <?php 

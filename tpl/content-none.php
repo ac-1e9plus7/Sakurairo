@@ -25,15 +25,22 @@
 			<p><?php _e( 'Didn\'t find what you want, look at the other ones.', 'sakurairo' ); /*没有找到你想要的，看看其他的吧。*/?></p>
 			<div class="sorry-inner">
 			<ul class="search-no-reasults">
-				<?php 
-				$result = $wpdb->get_results("SELECT ID,post_title FROM $wpdb->posts where post_status='publish' and post_type='post' ORDER BY ID DESC LIMIT 0 , 20");
+				<?php
+				global $wpdb;
+				$result = $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT ID, post_title FROM $wpdb->posts WHERE post_status = %s AND post_type = %s ORDER BY ID DESC LIMIT %d",
+						'publish', 'post', 20
+					)
+				);
 				foreach ($result as $post) {
 				setup_postdata($post);
 				$postid = $post->ID;
 				$title = $post->post_title;
 				?>
 				<li><a href="<?php echo esc_url(get_permalink($postid)); ?>" title="<?php echo esc_attr($title); ?>"><?php echo esc_html($title); ?></a> </li>
-				<?php } ?>
+				<?php }
+				wp_reset_postdata(); ?>
 			</ul>
 			</div>
 			</div>

@@ -16,7 +16,7 @@
 		the_title(
 			sprintf(
 				'<h2 class="entry-title" style="%s"><a href="%s" rel="bookmark">', 
-				esc_attr($title_style),
+				esc_attr(safecss_filter_attr($title_style)),
 				esc_url(get_permalink())
 			), 
 			'</a></h2>'

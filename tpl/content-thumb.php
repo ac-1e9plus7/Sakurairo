@@ -44,6 +44,7 @@ if ($paged == 1 && !empty($sticky_posts)) {
         while ($sticky_query->have_posts()) : $sticky_query->the_post();
             get_template_part('tpl/content', 'thumbcard');
         endwhile;
+        wp_reset_postdata();
     endif;
 }
 
@@ -74,5 +75,6 @@ if ($non_sticky_query->have_posts()) :
     while ($non_sticky_query->have_posts()) : $non_sticky_query->the_post();
         get_template_part('tpl/content', 'thumbcard');
     endwhile;
+    wp_reset_postdata();
 endif;
 ?>

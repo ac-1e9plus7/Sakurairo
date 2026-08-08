@@ -32,6 +32,156 @@ $prefix = 'iro_options';
     }
   }
 
+  if ( ! function_exists( 'iro_get_stored_option_value' ) ) {
+    function iro_get_stored_option_value( $option_key ) {
+      $stored_options = get_option( 'iro_options', array() );
+
+      if ( ! is_array( $stored_options ) || ! isset( $stored_options[$option_key] ) ) {
+        return '';
+      }
+
+      return is_string( $stored_options[$option_key] ) ? $stored_options[$option_key] : '';
+    }
+  }
+
+  if ( ! function_exists( 'iro_sanitize_trusted_code_option' ) ) {
+    function iro_sanitize_trusted_code_option( $value, $option_key ) {
+      // Arbitrary inline HTML/JavaScript cannot be made safe without changing
+      // what it does. Follow WordPress' unfiltered_html trust boundary instead.
+      if ( ! current_user_can( 'unfiltered_html' ) ) {
+        return iro_get_stored_option_value( $option_key );
+      }
+
+      return is_string( $value ) ? $value : '';
+    }
+  }
+
+  if ( ! function_exists( 'iro_sanitize_site_header_insert' ) ) {
+    function iro_sanitize_site_header_insert( $value ) {
+      return iro_sanitize_trusted_code_option( $value, 'site_header_insert' );
+    }
+  }
+
+  if ( ! function_exists( 'iro_sanitize_footer_addition' ) ) {
+    function iro_sanitize_footer_addition( $value ) {
+      return iro_sanitize_trusted_code_option( $value, 'footer_addition' );
+    }
+  }
+
+  if ( ! function_exists( 'iro_sanitize_footer_info' ) ) {
+    function iro_sanitize_footer_info( $value ) {
+      return wp_kses_post( is_string( $value ) ? $value : '' );
+    }
+  }
+
+  if ( ! function_exists( 'iro_sanitize_custom_css' ) ) {
+    function iro_sanitize_custom_css( $value ) {
+      if ( ! current_user_can( 'edit_css' ) ) {
+        return iro_get_stored_option_value( 'site_custom_style' );
+      }
+
+      // CSS is emitted in a raw-text <style> element. Strip all HTML with
+      // WordPress KSES so closing tags cannot terminate that element.
+      return wp_kses( is_string( $value ) ? $value : '', array() );
+    }
+  }
+
+  if ( ! function_exists( 'iro_validate_particles_json' ) ) {
+    function iro_validate_particles_json( $value ) {
+      if ( '' === trim( (string) $value ) ) {
+        return;
+      }
+
+      $decoded_value = json_decode( (string) $value );
+      if (
+        JSON_ERROR_NONE !== json_last_error()
+        || ( ! is_object( $decoded_value ) && ! is_array( $decoded_value ) )
+      ) {
+        return __( 'Particles JSON must be a valid JSON object or array.', 'sakurairo_csf' );
+      }
+    }
+  }
+
+  if ( ! function_exists( 'iro_sanitize_sensitive_options_update' ) ) {
+    function iro_sanitize_sensitive_options_update( $new_options, $old_options ) {
+      $old_options = is_array( $old_options ) ? $old_options : array();
+      if ( ! is_array( $new_options ) ) {
+        return $old_options;
+      }
+
+      // WP-CLI is an explicitly trusted server-side context. Other automated
+      // migrations can opt in for one update with this narrowly scoped filter.
+      $trusted_programmatic_update = ( defined( 'WP_CLI' ) && WP_CLI )
+        || (bool) apply_filters(
+          'iro_allow_sensitive_options_update',
+          false,
+          $new_options,
+          $old_options
+        );
+      $can_update_raw_code = $trusted_programmatic_update || current_user_can( 'unfiltered_html' );
+      $can_update_css      = $trusted_programmatic_update || current_user_can( 'edit_css' );
+
+      foreach ( array( 'site_header_insert', 'footer_addition' ) as $option_key ) {
+        if ( $can_update_raw_code ) {
+          if ( array_key_exists( $option_key, $new_options ) && ! is_string( $new_options[$option_key] ) ) {
+            $new_options[$option_key] = '';
+          }
+        } elseif ( array_key_exists( $option_key, $old_options ) ) {
+          $new_options[$option_key] = $old_options[$option_key];
+        } elseif ( array_key_exists( $option_key, $new_options ) && '' === $new_options[$option_key] ) {
+          // Saving a missing field's empty default is safe and avoids repeated
+          // default-save attempts in anonymous initialization contexts.
+          $new_options[$option_key] = '';
+        } else {
+          unset( $new_options[$option_key] );
+        }
+      }
+
+      if ( array_key_exists( 'footer_info', $new_options ) ) {
+        $new_options['footer_info'] = wp_kses_post(
+          is_string( $new_options['footer_info'] ) ? $new_options['footer_info'] : ''
+        );
+      }
+
+      if ( $can_update_css ) {
+        if ( array_key_exists( 'site_custom_style', $new_options ) ) {
+          $new_options['site_custom_style'] = wp_kses(
+            is_string( $new_options['site_custom_style'] ) ? $new_options['site_custom_style'] : '',
+            array()
+          );
+        }
+      } elseif ( array_key_exists( 'site_custom_style', $old_options ) ) {
+        $new_options['site_custom_style'] = $old_options['site_custom_style'];
+      } elseif ( array_key_exists( 'site_custom_style', $new_options ) && '' === $new_options['site_custom_style'] ) {
+        $new_options['site_custom_style'] = '';
+      } else {
+        unset( $new_options['site_custom_style'] );
+      }
+
+      if ( array_key_exists( 'particles_json', $new_options ) ) {
+        $particles_json = $new_options['particles_json'];
+        $valid_particles_json = is_string( $particles_json );
+
+        if ( $valid_particles_json && '' !== trim( $particles_json ) ) {
+          $decoded_particles = json_decode( $particles_json );
+          $valid_particles_json = JSON_ERROR_NONE === json_last_error()
+            && ( is_object( $decoded_particles ) || is_array( $decoded_particles ) );
+        }
+
+        if ( ! $valid_particles_json ) {
+          if ( array_key_exists( 'particles_json', $old_options ) ) {
+            $new_options['particles_json'] = $old_options['particles_json'];
+          } else {
+            unset( $new_options['particles_json'] );
+          }
+        }
+      }
+
+      return $new_options;
+    }
+  }
+  add_filter( 'pre_update_option_iro_options', 'iro_sanitize_sensitive_options_update', 10, 2 );
+
   Sakurairo_CSF::createOptions( $prefix, array(
     'menu_title' => __('iro-Options','sakurairo_csf'),
     'menu_slug'  => 'iro_options',
@@ -840,6 +990,7 @@ $prefix = 'iro_options';
       array(
         'id' => 'footer_info',
         'type' => 'textarea',
+        'sanitize' => 'iro_sanitize_footer_info',
         'title' => __('Footer Info','sakurairo_csf'),
         'desc' => __('Footer description text, supports HTML code','sakurairo_csf'),
         'default' => 'Copyright &copy; by FUUKEI All Rights Reserved.'
@@ -872,9 +1023,12 @@ $prefix = 'iro_options';
       array(
         'id'=>'footer_addition',
         'type'     => 'code_editor',
-        'sanitize' => false,
+        'sanitize' => 'iro_sanitize_footer_addition',
         'title' => __('Footer Addition','sakurairo_csf'),
-        'desc' => __('Add HTML code at the end of the page. Useful for adding customize JavaScript.','sakurairo_csf'),
+        'desc' => current_user_can( 'unfiltered_html' )
+          ? __('Add HTML code at the end of the page. Useful for adding customize JavaScript.','sakurairo_csf')
+          : __('You do not have permission to edit unfiltered HTML. The saved footer code will be preserved unchanged.','sakurairo_csf'),
+        'attributes' => current_user_can( 'unfiltered_html' ) ? array() : array( 'readonly' => 'readonly' ),
       ),
 
       array(
@@ -1185,6 +1339,7 @@ $prefix = 'iro_options';
         'id'=> 'particles_json',
         'type'     => 'code_editor',
         'sanitize' => false,
+        'validate' => 'iro_validate_particles_json',
         'title' => __('Particles JSON','sakurairo_csf'),
         'dependency' => array( 'particles_effects', '==', 'true', '', 'true' ),
         'desc' => __('You can go to the <a href="https://vincentgarreau.com/particles.js/">Project Address</a> to generate your unique Particles Effects','sakurairo_csf'),
@@ -3743,16 +3898,23 @@ $prefix = 'iro_options';
       array(
         'id' => 'site_custom_style',
         'type' => 'code_editor',
+        'sanitize' => 'iro_sanitize_custom_css',
         'title' => __('Custom CSS Styles','sakurairo_csf'),
-        'desc' => __('Fill in the CSS code without writing style tag','sakurairo_csf'),
+        'desc' => current_user_can( 'edit_css' )
+          ? __('Fill in the CSS code without writing style tag','sakurairo_csf')
+          : __('You do not have permission to edit CSS. The saved custom CSS will be preserved unchanged.','sakurairo_csf'),
+        'attributes' => current_user_can( 'edit_css' ) ? array() : array( 'readonly' => 'readonly' ),
       ),
 
       array(
         'id'=>'site_header_insert',
         'type'     => 'code_editor',
-        'sanitize' => false,
+        'sanitize' => 'iro_sanitize_site_header_insert',
         'title' => __('Code inserted in the header','sakurairo_csf'),
-        'desc' => __('Insert HTML code right before </head>.','sakurairo_csf'),
+        'desc' => current_user_can( 'unfiltered_html' )
+          ? __('Insert HTML code right before </head>.','sakurairo_csf')
+          : __('You do not have permission to edit unfiltered HTML. The saved header code will be preserved unchanged.','sakurairo_csf'),
+        'attributes' => current_user_can( 'unfiltered_html' ) ? array() : array( 'readonly' => 'readonly' ),
       ),
 
       array(

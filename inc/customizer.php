@@ -1598,13 +1598,8 @@ $sections = [
 				'choices'     => [
 					'language' => 'html',
 				],
-				'transport'   => 'postMessage',
-				'js_vars' => [
-					[
-						'element'  => '.footer_info',
-						'function' => 'html',
-					],
-				],
+				'sanitize_callback' => 'wp_kses_post',
+				'transport' => 'refresh',
 			],
 			[
 				'type'     => 'text',

@@ -5087,11 +5087,13 @@ span.page-numbers.dots, a.page-numbers {
   content: "微信";
 }
 
-.sm {
+.sm,
+.siren-private-action {
   color: var(--article-theme-highlight,var(--theme-skin-matching));
 }
 
-.sm:hover {
+.sm:hover,
+.siren-private-action:hover {
   color: #7D7D7D;
 }
 

@@ -6,6 +6,31 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+/**
+ * Normalize annotations from either the API or the management form to plain text.
+ */
+function sanitize_annotations($annotations) {
+    if (!is_array($annotations)) {
+        return array();
+    }
+
+    $sanitized_annotations = array();
+    foreach ($annotations as $term => $explanation) {
+        if (!is_scalar($term) || !is_scalar($explanation)) {
+            continue;
+        }
+
+        $term = sanitize_text_field((string) $term);
+        if ('' === $term) {
+            continue;
+        }
+
+        $sanitized_annotations[$term] = sanitize_textarea_field((string) $explanation);
+    }
+
+    return $sanitized_annotations;
+}
+
 function get_chatgpt_api_info(){?>
             <!-- 调试信息 -->
         <div class="card" style="max-width:800px; margin-bottom:20px; padding:10px 20px; background-color:#f7f7f7;">
@@ -217,10 +242,10 @@ function render_annotations_admin_page() {
                 echo '<p><strong>' . __('Number of Annotations:', 'sakurairo') . '</strong> ' . count($annotations) . '</p>';
                 echo '<p><strong>' . __('Annotation Data:', 'sakurairo') . '</strong></p>';
                 echo '<pre style="background:#f5f5f5; padding:10px; max-height:300px; overflow:auto;">';
-                print_r($annotations);
+                echo esc_html(print_r($annotations, true));
                 echo '</pre>';
             } else {
-                echo '<p><strong>' . __('Annotation Data:', 'sakurairo') . '</strong> ' . var_export($annotations, true) . '</p>';
+                echo '<p><strong>' . __('Annotation Data:', 'sakurairo') . '</strong> ' . esc_html(var_export($annotations, true)) . '</p>';
             }
             
             // 检查数据库记录
@@ -274,21 +299,53 @@ function render_annotations_admin_page() {
         
         <script>
         document.addEventListener('DOMContentLoaded', function() {
+            const deleteAnnotationLabel = <?php echo wp_json_encode(
+                __('Delete', 'sakurairo'),
+                JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+            ); ?>;
+
+            function createAnnotationRow(term, explanation) {
+                const row = document.createElement('tr');
+                const termCell = document.createElement('td');
+                const explanationCell = document.createElement('td');
+                const actionsCell = document.createElement('td');
+                const termInput = document.createElement('input');
+                const explanationInput = document.createElement('textarea');
+                const deleteButton = document.createElement('button');
+
+                termInput.type = 'text';
+                termInput.name = 'term[]';
+                termInput.value = typeof term === 'string' ? term : '';
+                explanationInput.name = 'explanation[]';
+                explanationInput.value = typeof explanation === 'string' ? explanation : '';
+                deleteButton.type = 'button';
+                deleteButton.className = 'delete-row';
+                deleteButton.textContent = deleteAnnotationLabel;
+
+                termCell.appendChild(termInput);
+                explanationCell.appendChild(explanationInput);
+                actionsCell.appendChild(deleteButton);
+                row.appendChild(termCell);
+                row.appendChild(explanationCell);
+                row.appendChild(actionsCell);
+
+                return row;
+            }
+
             // 用于展示编辑表单的函数
             function displayAnnotations(title, annotations, postId) {
-                document.getElementById('modal-title').textContent = <?php echo json_encode(__('Post Annotations: ', 'sakurairo')); ?> + title;
+                document.getElementById('modal-title').textContent = <?php echo wp_json_encode(
+                    __('Post Annotations: ', 'sakurairo'),
+                    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                ); ?> + title;
                 document.getElementById('current-post-id').value = postId;
                 let tbody = document.querySelector('#annotations-table tbody');
                 tbody.innerHTML = ''; // 清空原有内容
                 
                 // 根据已有注释渲染行
-                for (const term in annotations) {
-                    let tr = document.createElement('tr');
-                    tr.innerHTML = `<td><input type="text" name="term[]" value="${term}" /></td>
-                                    <td><textarea name="explanation[]">${annotations[term]}</textarea></td>
-                                    <td><button type="button" class="delete-row"><?php echo __('Delete', 'sakurairo'); ?></button></td>`;
-                    tbody.appendChild(tr);
-                }
+                Object.entries(annotations).forEach(function (entry) {
+                    tbody.appendChild(createAnnotationRow(entry[0], entry[1]));
+                });
                 document.getElementById('annotation-modal').style.display = 'block';
             }
 
@@ -298,31 +355,32 @@ function render_annotations_admin_page() {
                     e.preventDefault();
                     const postId = this.dataset.postId;
                     const xhr = new XMLHttpRequest();
-                    xhr.open('GET', ajaxurl + '?action=get_post_annotations&post_id=' + postId);
+                    xhr.open('POST', ajaxurl);
+                    xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
                     xhr.onload = function() {
-                        if (xhr.status === 200) {
-                            try {
-                                const response = JSON.parse(xhr.responseText);
-                                if (response.success) {
-                                    displayAnnotations(response.data.title, response.data.annotations, postId);
-                                }
-                            } catch (e) {
-                                console.error('Parsing response failed', e);
+                        try {
+                            const response = JSON.parse(xhr.responseText);
+                            if (xhr.status === 200 && response.success) {
+                                displayAnnotations(response.data.title, response.data.annotations, postId);
+                            } else {
+                                alert(response.data || '<?php echo esc_js(__('Failed to load annotations.', 'sakurairo')); ?>');
                             }
+                        } catch (e) {
+                            console.error('Parsing response failed', e);
+                            alert('<?php echo esc_js(__('Failed to load annotations.', 'sakurairo')); ?>');
                         }
                     };
-                    xhr.send();
+                    const params = 'action=get_post_annotations'
+                        + '&post_id=' + encodeURIComponent(postId)
+                        + '&_ajax_nonce=' + encodeURIComponent('<?php echo esc_js(wp_create_nonce('iro_chatgpt_read_nonce')); ?>');
+                    xhr.send(params);
                 });
             });
 
             // 添加新行
             document.getElementById('add-annotation').addEventListener('click', function() {
                 let tbody = document.querySelector('#annotations-table tbody');
-                let tr = document.createElement('tr');
-                tr.innerHTML = `<td><input type="text" name="term[]" value="" /></td>
-                                <td><textarea name="explanation[]"></textarea></td>
-                                <td><button type="button" class="delete-row"><?php echo __('Delete', 'sakurairo'); ?></button></td>`;
-                tbody.appendChild(tr);
+                tbody.appendChild(createAnnotationRow('', ''));
             });
 
             // 删除
@@ -435,19 +493,14 @@ function generate_annotations_for_post($post_id) {
     // 调用ChatGPT API生成注释
     error_log("IROChatGPT: 开始为文章 {$post_id} 生成注释");
     $annotations = call_chatgpt_for_annotations($content);
-    
-    if (empty($annotations) || !is_array($annotations)) {
+    $annotations = sanitize_annotations($annotations);
+
+    if (empty($annotations)) {
         error_log("IROChatGPT: API返回无效数据，未能生成注释");
         return false;
     }
     
     error_log("IROChatGPT: 成功获取注释数据，准备保存。注释数量: " . count($annotations));
-    
-    // 保存前先验证注释是否有效
-    if (!is_array($annotations)) {
-        error_log("IROChatGPT: 注释数据不是数组格式");
-        return false;
-    }
     
     // 直接测试保存结果
     $save_result = update_post_meta($post_id, 'iro_chatgpt_annotations', $annotations);
@@ -474,22 +527,34 @@ function generate_annotations_for_post($post_id) {
  * AJAX处理函数：获取文章注释
  */
 function ajax_get_post_annotations() {
-    $post_id = isset($_GET['post_id']) ? intval($_GET['post_id']) : 0;
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error(__('Access denied', 'sakurairo'), 403);
+    }
+
+    if (!isset($_SERVER['REQUEST_METHOD']) || 'POST' !== strtoupper(sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'])))) {
+        wp_send_json_error(__('Invalid request method', 'sakurairo'), 405);
+    }
+
+    if (!check_ajax_referer('iro_chatgpt_read_nonce', '_ajax_nonce', false)) {
+        wp_send_json_error(__('Invalid security token', 'sakurairo'), 403);
+    }
+
+    $post_id = isset($_POST['post_id']) ? absint(wp_unslash($_POST['post_id'])) : 0;
     
     if (!$post_id) {
-        wp_send_json_error(__('Invalid post ID', 'sakurairo'));
+        wp_send_json_error(__('Invalid post ID', 'sakurairo'), 400);
     }
     
     $post = get_post($post_id);
     if (!$post) {
-        wp_send_json_error(__('Post not found', 'sakurairo'));
+        wp_send_json_error(__('Post not found', 'sakurairo'), 404);
     }
     
     $annotations = get_post_meta($post_id, 'iro_chatgpt_annotations', true);
     error_log("IROChatGPT: 从文章 {$post_id} 获取注释数据: " . print_r($annotations, true));
     
-    if (empty($annotations)) {
-        wp_send_json_error(__('This post does not have any annotation data', 'sakurairo'));
+    if (empty($annotations) || !is_array($annotations)) {
+        wp_send_json_error(__('This post does not have any annotation data', 'sakurairo'), 404);
     }
     
     wp_send_json_success([
@@ -507,18 +572,24 @@ function ajax_update_post_annotations() {
     if (!current_user_can('manage_options')) {
         wp_send_json_error(__('Access denied', 'sakurairo'));
     }
-    if (!isset($_POST['_wpnonce']) || !wp_verify_nonce($_POST['_wpnonce'], 'update_post_annotations_nonce')) {
+    $nonce = isset($_POST['_wpnonce']) && is_string($_POST['_wpnonce'])
+        ? sanitize_text_field(wp_unslash($_POST['_wpnonce']))
+        : '';
+    if (!$nonce || !wp_verify_nonce($nonce, 'update_post_annotations_nonce')) {
         wp_send_json_error(__('Access denied', 'sakurairo'));
     }
 
-    $post_id = isset($_POST['post_id']) ? intval($_POST['post_id']) : 0;
-    if (!$post_id) {
+    $post_id = isset($_POST['post_id']) ? absint(wp_unslash($_POST['post_id'])) : 0;
+    if (!$post_id || !get_post($post_id)) {
         wp_send_json_error(__('Invalid post ID', 'sakurairo'));
     }
     
     // 获取并解析注释数据
-    $annotations = isset($_POST['annotations']) ? json_decode(stripslashes($_POST['annotations']), true) : null;
-    if (!is_array($annotations)) {
+    $annotations_json = isset($_POST['annotations']) && is_string($_POST['annotations'])
+        ? wp_unslash($_POST['annotations'])
+        : '';
+    $annotations = sanitize_annotations(json_decode($annotations_json, true));
+    if (JSON_ERROR_NONE !== json_last_error() || empty($annotations)) {
         wp_send_json_error(__('Invalid annotations data', 'sakurairo'));
     }
     
@@ -768,24 +839,32 @@ function render_summary_admin_page() {
                     e.preventDefault();
                     const postId = this.dataset.postId;
                     const xhr = new XMLHttpRequest();
-                    xhr.open('GET', ajaxurl + '?action=get_post_summary&post_id=' + postId);
+                    xhr.open('POST', ajaxurl);
+                    xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
                     xhr.onload = function() {
-                        if (xhr.status === 200) {
-                            try {
-                                const response = JSON.parse(xhr.responseText);
-                                if (response.success) {
-                                    document.getElementById('summary-modal-title').textContent = 
-                                        <?php echo json_encode(__('Post Summary: ', 'sakurairo')); ?> + response.data.title;
-                                    document.getElementById('summary-post-id').value = postId;
-                                    document.getElementById('summary-content').value = response.data.summary;
-                                    document.getElementById('summary-modal').style.display = 'block';
-                                }
-                            } catch (e) {
-                                console.error('Parsing response failed', e);
+                        try {
+                            const response = JSON.parse(xhr.responseText);
+                            if (xhr.status === 200 && response.success) {
+                                document.getElementById('summary-modal-title').textContent =
+                                    <?php echo wp_json_encode(
+                                        __('Post Summary: ', 'sakurairo'),
+                                        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                                    ); ?> + response.data.title;
+                                document.getElementById('summary-post-id').value = postId;
+                                document.getElementById('summary-content').value = response.data.summary;
+                                document.getElementById('summary-modal').style.display = 'block';
+                            } else {
+                                alert(response.data || '<?php echo esc_js(__('Failed to load summary.', 'sakurairo')); ?>');
                             }
+                        } catch (e) {
+                            console.error('Parsing response failed', e);
+                            alert('<?php echo esc_js(__('Failed to load summary.', 'sakurairo')); ?>');
                         }
                     };
-                    xhr.send();
+                    const params = 'action=get_post_summary'
+                        + '&post_id=' + encodeURIComponent(postId)
+                        + '&_ajax_nonce=' + encodeURIComponent('<?php echo esc_js(wp_create_nonce('iro_chatgpt_read_nonce')); ?>');
+                    xhr.send(params);
                 });
             });
 
@@ -872,21 +951,33 @@ function get_posts_with_summary() {
  * AJAX处理函数：获取文章总结
  */
 function ajax_get_post_summary() {
-    $post_id = isset($_GET['post_id']) ? intval($_GET['post_id']) : 0;
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error(__('Access denied', 'sakurairo'), 403);
+    }
+
+    if (!isset($_SERVER['REQUEST_METHOD']) || 'POST' !== strtoupper(sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'])))) {
+        wp_send_json_error(__('Invalid request method', 'sakurairo'), 405);
+    }
+
+    if (!check_ajax_referer('iro_chatgpt_read_nonce', '_ajax_nonce', false)) {
+        wp_send_json_error(__('Invalid security token', 'sakurairo'), 403);
+    }
+
+    $post_id = isset($_POST['post_id']) ? absint(wp_unslash($_POST['post_id'])) : 0;
     
     if (!$post_id) {
-        wp_send_json_error(__('Invalid post ID', 'sakurairo'));
+        wp_send_json_error(__('Invalid post ID', 'sakurairo'), 400);
     }
     
     $post = get_post($post_id);
     if (!$post) {
-        wp_send_json_error(__('Post not found', 'sakurairo'));
+        wp_send_json_error(__('Post not found', 'sakurairo'), 404);
     }
     
     $summary = get_post_meta($post_id, 'ai_summon_excerpt', true);
     
     if (empty($summary)) {
-        wp_send_json_error(__('This post does not have a summary', 'sakurairo'));
+        wp_send_json_error(__('This post does not have a summary', 'sakurairo'), 404);
     }
     
     wp_send_json_success([
